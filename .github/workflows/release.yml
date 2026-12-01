@@ -1,0 +1,806 @@
+name: Daily Release
+
+on:
+  schedule:
+    # 每天 00:00 UTC（北京时间 08:00）自动检查；有新插件代码提交且当日未发版时自动递增版本号发版。
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Force publish a new patch release even without new runtime changes"
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: plugin-release
+  cancel-in-progress: true
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    environment: release-notes
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Plan version and package plugin
+        id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          FORCE: ${{ inputs.force == true && 'true' || 'false' }}
+        run: |
+          node --input-type=module - <<'NODE'
+          import { execFileSync, spawnSync } from 'node:child_process';
+          import fs from 'node:fs';
+          import os from 'node:os';
+          import path from 'node:path';
+          import { pathToFileURL } from 'node:url';
+
+          const CHINESE = /[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\ufe10-\ufe1f\ufe30-\ufe4f\uff00-\uffef\u{20000}-\u{2ffff}\u{30000}-\u{323af}]/u;
+          const HAN = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u{20000}-\u{2ffff}\u{30000}-\u{323af}]/u;
+          const EMOJI = /[©®‼⁉™ℹ↔-↙↩↪⌚-⌛⌨⏏⏩-⏳⏸-⏺Ⓜ▪▫▶◀◻-◾\u2600-\u27bf⤴⤵⬅-⬇⬛⬜⭐⭕〰〽㊗㊙\u20e3\ufe00-\ufe0f\u{1f000}-\u{1faff}]/u;
+          const HEX_COLOR = /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+          const MAX_README_BYTES = 512 * 1024;
+          const MAX_THEME_BYTES = 512 * 1024;
+          const REQUIRED_THEMES = ['warm-paper', 'warm-paper-soft'];
+          const REQUIRED_ARCHIVE_ENTRIES = [
+            'block-warm-paper/manifest.json',
+            'block-warm-paper/main.js',
+            'block-warm-paper/README.md',
+            'block-warm-paper/README.en.md',
+            'block-warm-paper/themes/warm-paper.json',
+            'block-warm-paper/themes/warm-paper-soft.json',
+            'block-warm-paper/store/icon.svg',
+            'block-warm-paper/store/hero.svg',
+            'block-warm-paper/assets/card-zh-light.svg',
+            'block-warm-paper/assets/card-zh-dark.svg',
+            'block-warm-paper/assets/card-en-light.svg',
+            'block-warm-paper/assets/card-en-dark.svg',
+          ];
+
+          function requireCond(condition, message) {
+            if (!condition) {
+              throw new Error(message);
+            }
+          }
+
+          function sh(cmd, args, opts = {}) {
+            return execFileSync(cmd, args, { encoding: 'utf8', ...opts }).trim();
+          }
+
+          function succeeds(cmd, args) {
+            return spawnSync(cmd, args, { stdio: 'ignore' }).status === 0;
+          }
+
+          function summary(msg) {
+            console.log(msg);
+            const sPath = process.env.GITHUB_STEP_SUMMARY;
+            if (sPath) {
+              fs.appendFileSync(sPath, `${msg}\n`, 'utf8');
+            }
+          }
+
+          function setOutput(outputs) {
+            const oPath = process.env.GITHUB_OUTPUT;
+            if (oPath) {
+              const lines = Object.entries(outputs).map(([k, v]) => `${k}=${v}\n`).join('');
+              fs.appendFileSync(oPath, lines, 'utf8');
+            }
+          }
+
+          function checkText(value, locale, context) {
+            if (typeof value === 'string') {
+              requireCond(!EMOJI.test(value), `${context}: emoji in ${JSON.stringify(value)}`);
+              if (locale.toLowerCase().startsWith('en')) {
+                requireCond(!CHINESE.test(value), `${context}: Chinese text in ${JSON.stringify(value)}`);
+              }
+            } else if (Array.isArray(value)) {
+              value.forEach((child, index) => checkText(child, locale, `${context}[${index}]`));
+            } else if (value && typeof value === 'object') {
+              for (const [key, child] of Object.entries(value)) {
+                checkText(key, 'zh', `${context}.<key>`);
+                checkText(child, locale, `${context}.${key}`);
+              }
+            }
+          }
+
+          function checkContributesEn(value, context = 'manifest.contributes') {
+            if (Array.isArray(value)) {
+              value.forEach((child, index) => checkContributesEn(child, `${context}[${index}]`));
+            } else if (value && typeof value === 'object') {
+              for (const [key, child] of Object.entries(value)) {
+                if (key === 'en') {
+                  checkText(child, 'en', `${context}.en`);
+                } else {
+                  checkContributesEn(child, `${context}.${key}`);
+                }
+              }
+            }
+          }
+
+          function declaredSurfaces(manifest) {
+            const surfaces = [...(manifest.surfaces || [])];
+            const contributes = manifest.contributes || {};
+            for (const sec of contributes.settings_sections || []) {
+              surfaces.push(`settings_section:${sec.id}`);
+            }
+            for (const panel of contributes.panels || []) {
+              surfaces.push(`panel:${panel.id}`);
+            }
+            for (const dialog of contributes.dialogs || []) {
+              surfaces.push(`dialog:${dialog.id}`);
+            }
+            requireCond(surfaces.length > 0, 'manifest must declare at least one surface');
+            return [...new Set(surfaces)];
+          }
+
+          function checkNoSymlinksTree(pkgDir) {
+            const rootStat = fs.lstatSync(pkgDir);
+            requireCond(!rootStat.isSymbolicLink() && rootStat.isDirectory(), `Release package dir must be a non-symlink directory: ${pkgDir}`);
+            const walk = (dir) => {
+              for (const entry of fs.readdirSync(dir)) {
+                const fullPath = path.join(dir, entry);
+                const st = fs.lstatSync(fullPath);
+                requireCond(!st.isSymbolicLink(), `Symlink is not allowed in release package: ${path.relative(pkgDir, fullPath)}`);
+                if (st.isDirectory()) {
+                  walk(fullPath);
+                }
+              }
+            };
+            walk(pkgDir);
+          }
+
+          function stripHtmlComments(text) {
+            return text.replace(/<!--[\s\S]*?-->/g, '').replace(/<!--[\s\S]*$/, '').trim();
+          }
+
+          function readStrictReadme(pkgDir, filename) {
+            const filePath = path.join(pkgDir, filename);
+            const st = fs.lstatSync(filePath, { throwIfNoEntry: false });
+            requireCond(st && !st.isSymbolicLink() && st.isFile(), `${filename} must be a non-symlink regular file`);
+            const raw = fs.readFileSync(filePath);
+            requireCond(raw.length <= MAX_README_BYTES, `${filename} exceeds ${MAX_README_BYTES} bytes`);
+            let text;
+            try {
+              text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
+            } catch (err) {
+              throw new Error(`${filename} must be valid UTF-8: ${err.message}`);
+            }
+            text = text.replace(/^\ufeff/, '').trim();
+            requireCond(Boolean(text), `${filename} must not be empty`);
+            return text;
+          }
+
+          function checkThemeColorTree(value, context) {
+            requireCond(value && typeof value === 'object' && !Array.isArray(value), `${context} must be an object`);
+            const entries = Object.entries(value);
+            requireCond(entries.length > 0, `${context} must not be empty`);
+            let colorCount = 0;
+            for (const [key, child] of entries) {
+              const childCtx = `${context}.${key}`;
+              if (typeof child === 'string') {
+                requireCond(HEX_COLOR.test(child), `${childCtx}: invalid hex color ${JSON.stringify(child)}`);
+                colorCount += 1;
+              } else if (child && typeof child === 'object' && !Array.isArray(child)) {
+                colorCount += checkThemeColorTree(child, childCtx);
+              } else {
+                throw new Error(`${childCtx}: expected #rrggbb or #rrggbbaa color string`);
+              }
+            }
+            requireCond(colorCount > 0, `${context} must define at least one color`);
+            return colorCount;
+          }
+
+          function validateThemes(pkgDir, manifest) {
+            const themes = manifest?.contributes?.themes;
+            requireCond(Array.isArray(themes) && themes.length > 0, 'manifest.contributes.themes must be a non-empty array');
+            const declaredIds = new Set();
+            for (const [index, theme] of themes.entries()) {
+              const ctx = `manifest.contributes.themes[${index}]`;
+              requireCond(theme && typeof theme === 'object' && !Array.isArray(theme), `${ctx} must be an object`);
+              const themeId = typeof theme.id === 'string' ? theme.id.trim() : '';
+              requireCond(Boolean(themeId), `${ctx}.id must be a non-empty string`);
+              declaredIds.add(themeId);
+
+              const fileRel = theme.file;
+              requireCond(typeof fileRel === 'string' && fileRel.length > 0 && fileRel === fileRel.trim(), `${ctx}.file must be a non-empty relative path`);
+              requireCond(!fileRel.startsWith('/') && !fileRel.includes('\\') && !fileRel.includes(':'), `Invalid ${ctx}.file: ${JSON.stringify(fileRel)}`);
+              const parts = fileRel.split('/');
+              requireCond(!parts.includes('..') && !parts.includes('.') && parts.every((p) => p.length > 0), `${ctx}.file must be a clean relative path: ${JSON.stringify(fileRel)}`);
+              requireCond(fileRel.endsWith('.json'), `${ctx}.file must end with .json: ${JSON.stringify(fileRel)}`);
+
+              const fullPath = path.join(pkgDir, ...parts);
+              const st = fs.lstatSync(fullPath, { throwIfNoEntry: false });
+              requireCond(st && !st.isSymbolicLink() && st.isFile(), `${ctx}.file must be a non-symlink regular file: ${fileRel}`);
+              const raw = fs.readFileSync(fullPath);
+              requireCond(raw.length <= MAX_THEME_BYTES, `${fileRel} exceeds ${MAX_THEME_BYTES} bytes`);
+
+              let text;
+              try {
+                text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
+              } catch (err) {
+                throw new Error(`${fileRel} must be valid UTF-8: ${err.message}`);
+              }
+              let parsed;
+              try {
+                parsed = JSON.parse(text);
+              } catch (err) {
+                throw new Error(`${fileRel} must be valid JSON: ${err.message}`);
+              }
+              requireCond(parsed && typeof parsed === 'object' && !Array.isArray(parsed), `${fileRel} must be a JSON object`);
+              requireCond(parsed.id === themeId, `${fileRel}: id (${JSON.stringify(parsed.id)}) must match manifest theme id (${JSON.stringify(themeId)})`);
+              checkText(parsed, 'zh', fileRel);
+              checkThemeColorTree(parsed.light, `${fileRel}.light`);
+              checkThemeColorTree(parsed.dark, `${fileRel}.dark`);
+            }
+            for (const requiredId of REQUIRED_THEMES) {
+              requireCond(declaredIds.has(requiredId), `manifest.contributes.themes must include ${requiredId}`);
+            }
+          }
+
+          function resolveEntryJS(pkgDir, manifest) {
+            const entry = manifest.entry;
+            requireCond(entry && typeof entry === 'object' && !Array.isArray(entry), 'manifest.entry must be an object');
+            const jsRel = entry.js;
+            requireCond(typeof jsRel === 'string' && jsRel.length > 0 && jsRel === jsRel.trim(), 'manifest.entry.js must be a non-empty relative path');
+            requireCond(!jsRel.startsWith('/') && !jsRel.includes('\\') && !jsRel.includes(':'), `Invalid manifest.entry.js: ${JSON.stringify(jsRel)}`);
+            const parts = jsRel.split('/');
+            requireCond(!parts.includes('..') && !parts.includes('.') && parts.every((p) => p.length > 0), `manifest.entry.js must be a clean relative path: ${JSON.stringify(jsRel)}`);
+            requireCond(jsRel.endsWith('.js') || jsRel.endsWith('.mjs'), `manifest.entry.js must end with .js or .mjs: ${JSON.stringify(jsRel)}`);
+            const target = path.join(pkgDir, ...parts);
+            const st = fs.lstatSync(target, { throwIfNoEntry: false });
+            requireCond(st && !st.isSymbolicLink() && st.isFile(), `manifest.entry.js must be a non-symlink regular file: ${jsRel}`);
+            return target;
+          }
+
+          function checkJsSyntax(pkgDir) {
+            const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'block-js-syntax-'));
+            try {
+              let idx = 0;
+              const walk = (dir) => {
+                for (const name of fs.readdirSync(dir).sort()) {
+                  const fullPath = path.join(dir, name);
+                  const st = fs.lstatSync(fullPath);
+                  if (st.isDirectory()) {
+                    walk(fullPath);
+                  } else if (st.isFile()) {
+                    requireCond(!name.endsWith('.py'), `Unexpected Python file in JS plugin package: ${path.relative(pkgDir, fullPath)}`);
+                    if (name.endsWith('.js') || name.endsWith('.mjs')) {
+                      idx += 1;
+                      const checkPath = path.join(tmpDir, `check-${idx}.mjs`);
+                      fs.copyFileSync(fullPath, checkPath);
+                      execFileSync(process.execPath, ['--check', checkPath], { stdio: 'pipe' });
+                    }
+                  }
+                }
+              };
+              walk(pkgDir);
+            } finally {
+              fs.rmSync(tmpDir, { recursive: true, force: true });
+            }
+          }
+
+          function collectControls(value, out = []) {
+            if (Array.isArray(value)) {
+              for (const child of value) {
+                collectControls(child, out);
+              }
+            } else if (value && typeof value === 'object') {
+              if (value.kind === 'segmented' || value.kind === 'select' || value.kind === 'switch') {
+                const choices = value.kind === 'switch'
+                  ? [false, true]
+                  : (value.options || []).map((opt) => opt.value);
+                out.push([value.id, value.value, choices]);
+              }
+              for (const child of Object.values(value)) {
+                collectControls(child, out);
+              }
+            }
+            return out;
+          }
+
+          function checkRenders(rpc, locale, surface) {
+            const pending = [{}];
+            const seen = new Set(['[]']);
+            let count = 0;
+            while (pending.length > 0) {
+              const values = pending.shift();
+              const page = rpc('plugin.render', { surface, values }).page;
+              const context = `${locale} ${surface} render ${JSON.stringify(values)}`;
+              checkText(page, locale, context);
+              const rendered = collectControls(page);
+              if (surface === 'settings_page') {
+                requireCond(rendered.length > 0, `${context}: no controls found`);
+              }
+              const state = { ...values };
+              for (const [key, current] of rendered) {
+                state[key] = current;
+              }
+              for (const [key, current, choices] of rendered) {
+                if (Object.prototype.hasOwnProperty.call(values, key)) {
+                  requireCond(current === values[key], `${context}: ${key} ignored requested value`);
+                }
+                for (const choice of choices) {
+                  const variant = { ...state, [key]: choice };
+                  const signature = JSON.stringify(Object.entries(variant).sort(([a], [b]) => a.localeCompare(b)));
+                  if (!seen.has(signature)) {
+                    seen.add(signature);
+                    pending.push(variant);
+                  }
+                }
+              }
+              count += 1;
+            }
+            return count;
+          }
+
+          async function runJsSmokeLocale(entryPath, locale, pluginId, surfaces) {
+            const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `block-warm-paper-${locale}-`));
+            try {
+              const source = fs.readFileSync(entryPath, 'utf8');
+              requireCond(source.includes("'/runtime/block-sdk.js'") || source.includes('"/runtime/block-sdk.js"'), 'entry.js must import /runtime/block-sdk.js');
+
+              const sdkMock = `
+                export const state = {
+                  storage: new Map(),
+                  themeSkin: null,
+                  setThemeSkinCalls: [],
+                  handler: null,
+                };
+                export function serve(handler) {
+                  state.handler = handler;
+                }
+                export function callHost(method, params = {}) {
+                  if (method === 'host.storage.get') {
+                    const key = params.key;
+                    return { found: state.storage.has(key), value: state.storage.get(key) };
+                  }
+                  if (method === 'host.storage.set') {
+                    state.storage.set(params.key, params.value);
+                    return { ok: true };
+                  }
+                  if (method === 'host.ui.theme_skin_state') {
+                    return state.themeSkin || { id: 'warm-paper', enabled: true };
+                  }
+                  if (method === 'host.ui.set_theme_skin') {
+                    const id = params.id;
+                    const enabled = params.enabled;
+                    if (id !== 'warm-paper' && id !== 'warm-paper-soft') {
+                      throw new Error('invalid theme skin id: ' + id);
+                    }
+                    if (typeof enabled !== 'boolean') {
+                      throw new Error('invalid theme skin enabled: ' + enabled);
+                    }
+                    state.themeSkin = { id, enabled };
+                    state.setThemeSkinCalls.push(state.themeSkin);
+                    return state.themeSkin;
+                  }
+                  throw new Error('Unexpected host request: ' + method);
+                }
+              `;
+              fs.writeFileSync(path.join(tmpDir, 'block-sdk.mjs'), sdkMock, 'utf8');
+              const rewritten = source.replace(/(['"])\/runtime\/block-sdk\.js\1/g, "'./block-sdk.mjs'");
+              const entryCopy = path.join(tmpDir, 'main.mjs');
+              fs.writeFileSync(entryCopy, rewritten, 'utf8');
+
+              const sdk = await import(pathToFileURL(path.join(tmpDir, 'block-sdk.mjs')).href);
+              await import(pathToFileURL(entryCopy).href);
+              const handler = sdk.state.handler;
+              requireCond(typeof handler === 'function', `${locale}: serve(handler) was not called`);
+
+              const rpc = (method, params = {}) => handler(method, params);
+              const init = rpc('plugin.initialize', {
+                plugin_id: pluginId,
+                locale,
+                data_dir: path.join(tmpDir, 'Data'),
+                downloads_dir: path.join(tmpDir, 'Downloads'),
+                notebook_root: path.join(tmpDir, 'notebook'),
+              });
+              requireCond(init?.ready === true, `${locale}: plugin not ready`);
+              const lastInitCall = sdk.state.setThemeSkinCalls.at(-1);
+              requireCond(
+                lastInitCall?.id === 'warm-paper' && lastInitCall?.enabled === true,
+                `${locale}: initialize did not enable default warm-paper theme skin`,
+              );
+
+              const pages = {};
+              for (const surface of surfaces) {
+                const initial = rpc('plugin.render', { surface })?.page;
+                requireCond(typeof initial?.title === 'string' && initial.title.trim().length > 0, `${locale} ${surface}: missing page title`);
+                checkText(initial, locale, `${locale} ${surface} initial page`);
+                pages[surface] = initial;
+                const count = 1 + checkRenders(rpc, locale, surface);
+                console.log(`${locale} ${surface}: ${count} renders passed`);
+              }
+
+              sdk.state.storage.set('config', { preset: 'warm-paper' });
+              const beforeSwitch = sdk.state.setThemeSkinCalls.length;
+              const switched = rpc('plugin.render', {
+                surface: 'settings_page',
+                values: { preset: 'warm-paper-soft' },
+              });
+              checkText(switched.page, locale, `${locale} render switch`);
+              requireCond(
+                switched?.values?.preset === 'warm-paper-soft',
+                `${locale}: render switch did not return updated preset value`,
+              );
+              const storedAfterSwitch = sdk.state.storage.get('config');
+              requireCond(
+                storedAfterSwitch?.preset === 'warm-paper-soft',
+                `${locale}: render switch did not persist preset to storage`,
+              );
+              const switchCall = sdk.state.setThemeSkinCalls.at(-1);
+              requireCond(
+                sdk.state.setThemeSkinCalls.length === beforeSwitch + 1 &&
+                  switchCall?.id === 'warm-paper-soft' &&
+                  switchCall?.enabled === true,
+                `${locale}: render switch did not call host.ui.set_theme_skin for warm-paper-soft`,
+              );
+
+              const beforeReset = sdk.state.setThemeSkinCalls.length;
+              const res = rpc('plugin.action', {
+                surface: 'settings_page',
+                action_id: 'reset_default',
+                values: {},
+              });
+              requireCond(res?.ok === true, `${locale}: reset_default failed`);
+              requireCond(res?.tone === 'success', `${locale}: reset_default tone must be 'success'`);
+              requireCond(Boolean(res?.status), `${locale}: missing action status`);
+              requireCond(
+                res?.values?.preset === 'warm-paper',
+                `${locale}: reset_default did not restore warm-paper preset`,
+              );
+              const storedAfterReset = sdk.state.storage.get('config');
+              requireCond(
+                storedAfterReset?.preset === 'warm-paper',
+                `${locale}: reset_default did not save default config`,
+              );
+              const resetCall = sdk.state.setThemeSkinCalls.at(-1);
+              requireCond(
+                sdk.state.setThemeSkinCalls.length === beforeReset + 1 &&
+                  resetCall?.id === 'warm-paper' &&
+                  resetCall?.enabled === true,
+                `${locale}: reset_default did not call host.ui.set_theme_skin for warm-paper`,
+              );
+              checkText(res.status, locale, `${locale} action.status`);
+              checkText(res.page, locale, `${locale} action.page`);
+
+              const unknown = rpc('plugin.action', { surface: 'settings_page', action_id: 'unknown_test', values: {} });
+              requireCond(unknown?.ok === false, `${locale}: unknown action ok must be false`);
+              checkText(unknown?.status || '', locale, `${locale} unknown action.status`);
+
+              const ev = rpc('plugin.event', { event: 'locale.changed', locale });
+              requireCond(ev?.handled === true, `${locale}: locale.changed event was not handled`);
+
+              const shut = rpc('plugin.shutdown');
+              requireCond(shut?.ok === true, `${locale}: shutdown failed`);
+              return pages;
+            } finally {
+              fs.rmSync(tmpDir, { recursive: true, force: true });
+            }
+          }
+
+          async function validateStagedPackage(pkgDir) {
+            checkNoSymlinksTree(pkgDir);
+            checkJsSyntax(pkgDir);
+
+            const manifestPath = path.join(pkgDir, 'manifest.json');
+            const mStat = fs.lstatSync(manifestPath, { throwIfNoEntry: false });
+            requireCond(mStat && !mStat.isSymbolicLink() && mStat.isFile(), 'Staged package missing manifest.json');
+            const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+            const pluginId = typeof manifest.id === 'string' ? manifest.id.trim() : '';
+            requireCond(Boolean(pluginId), 'Missing manifest.id');
+            requireCond(pluginId !== 'block-diagnostics', 'Reserved plugin id: block-diagnostics');
+
+            for (const field of ['name', 'summary']) {
+              const translations = manifest[field];
+              requireCond(translations && typeof translations === 'object' && !Array.isArray(translations), `manifest.${field} must be an object`);
+              for (const loc of ['zh', 'en']) {
+                const value = translations[loc];
+                requireCond(typeof value === 'string' && value.trim().length > 0, `Missing manifest.${field}.${loc}`);
+                if (loc === 'en') {
+                  requireCond(!CHINESE.test(value), `manifest.${field}.en: Chinese text in ${JSON.stringify(value)}`);
+                }
+              }
+            }
+            checkText(manifest, 'zh', 'manifest');
+            checkContributesEn(manifest.contributes);
+            validateThemes(pkgDir, manifest);
+
+            const zhReadme = readStrictReadme(pkgDir, 'README.md');
+            const enReadme = readStrictReadme(pkgDir, 'README.en.md');
+            requireCond(HAN.test(stripHtmlComments(zhReadme)), 'README.md must contain visible Chinese text');
+            requireCond(!CHINESE.test(enReadme), 'README.en.md must contain English-only text');
+            requireCond(/[A-Za-z]/.test(stripHtmlComments(enReadme)), 'README.en.md must contain at least one visible ASCII letter');
+            checkText(zhReadme, 'zh', 'README.md');
+            checkText(enReadme, 'en', 'README.en.md');
+            requireCond(zhReadme !== enReadme, 'The two README files must differ');
+
+            const surfaces = declaredSurfaces(manifest);
+            const entryPath = resolveEntryJS(pkgDir, manifest);
+            const zhPages = await runJsSmokeLocale(entryPath, 'zh', pluginId, surfaces);
+            const enPages = await runJsSmokeLocale(entryPath, 'en', pluginId, surfaces);
+            for (const surface of surfaces) {
+              requireCond(zhPages[surface].title !== enPages[surface].title, `${surface}: Chinese and English page titles must differ`);
+              requireCond(JSON.stringify(zhPages[surface]) !== JSON.stringify(enPages[surface]), `${surface}: Chinese and English rendered pages must differ`);
+            }
+            console.log('Bilingual release gate passed on staged dist package.');
+          }
+
+          function validateArchiveEntries(archiveName) {
+            const entries = new Set(
+              sh('tar', ['-tzf', archiveName])
+                .split('\n')
+                .map((line) => line.trim().replace(/^\.\//, ''))
+                .filter(Boolean),
+            );
+            for (const required of REQUIRED_ARCHIVE_ENTRIES) {
+              requireCond(entries.has(required), `Archive ${archiveName} missing required entry: ${required}`);
+            }
+          }
+
+          function parseVer(tag) {
+            const m = String(tag || '').trim().match(/^v?(\d+)\.(\d+)\.(\d+)$/);
+            return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+          }
+
+          function cmpVer(a, b) {
+            for (let i = 0; i < 3; i += 1) {
+              if (a[i] !== b[i]) return a[i] - b[i];
+            }
+            return 0;
+          }
+
+          function resolveTagSha(repo, rel) {
+            if (!rel) return '';
+            const tag = rel.tag_name;
+            try {
+              const s = sh('git', ['rev-parse', `${tag}^{commit}`]);
+              if (/^[0-9a-f]{40}$/.test(s)) return s;
+            } catch {}
+            try {
+              const s = sh('gh', ['api', `repos/${repo}/commits/${tag}`, '--jq', '.sha']);
+              if (/^[0-9a-f]{40}$/.test(s)) return s;
+            } catch {}
+            return '';
+          }
+
+          function shanghaiDate(date) {
+            return new Intl.DateTimeFormat('en-CA', {
+              timeZone: 'Asia/Shanghai',
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit',
+            }).format(date);
+          }
+
+          const repo = process.env.REPO;
+          const event = process.env.EVENT_NAME;
+          const refName = process.env.REF_NAME;
+          const force = process.env.FORCE === 'true';
+
+          const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+          requireCond(manifest.app === 'blockmd', "manifest.app must be 'blockmd'");
+          const pluginId = String(manifest.id || '').trim();
+          requireCond(/^[a-z0-9][a-z0-9-]{1,47}$/.test(pluginId), `invalid id: ${pluginId}`);
+          const baseVer = String(manifest.version || '').trim();
+          const mBase = baseVer.match(/^(\d+)\.(\d+)\.(\d+)$/);
+          requireCond(Boolean(mBase), `manifest.version must be X.Y.Z, got ${baseVer}`);
+          const baseMajor = Number(mBase[1]);
+          const baseMinor = Number(mBase[2]);
+          const pluginTitle = (manifest.name?.en || pluginId).trim();
+
+          const headSha = sh('git', ['rev-parse', 'HEAD']);
+          const rawRels = sh('gh', ['api', '--paginate', `repos/${repo}/releases?per_page=100`, '--jq', '.[]']);
+          const releases = rawRels.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
+          const stable = releases
+            .filter((r) => !r.draft && !r.prerelease && parseVer(r.tag_name))
+            .sort((a, b) => cmpVer(parseVer(a.tag_name), parseVer(b.tag_name)));
+          const previous = stable.at(-1) || null;
+
+          const takenMap = new Map();
+          for (const r of releases) {
+            const pv = parseVer(r.tag_name);
+            if (pv) takenMap.set(pv.join('.'), pv);
+          }
+          for (const t of sh('git', ['tag', '--list', 'v*']).split('\n')) {
+            const pv = parseVer(t);
+            if (pv) takenMap.set(pv.join('.'), pv);
+          }
+
+          let version;
+          let tag;
+          let prevSha = '';
+
+          if (event === 'push' && refName.startsWith('v')) {
+            const pv = parseVer(refName);
+            requireCond(Boolean(pv), `Tag ${refName} must match vX.Y.Z`);
+            version = pv.join('.');
+            tag = `v${version}`;
+            const prevForNotes = [...stable].reverse().find((r) => r.tag_name !== tag) || null;
+            prevSha = resolveTagSha(repo, prevForNotes);
+          } else {
+            if (event === 'schedule' && !force && previous?.published_at) {
+              const today = shanghaiDate(new Date());
+              const pubDay = shanghaiDate(new Date(previous.published_at));
+              if (today === pubDay) {
+                summary(`今日（${today}）已发布过 ${previous.tag_name}，每日定时最多自动发布一次，本次跳过。`);
+                setOutput({ should_release: 'no' });
+                process.exit(0);
+              }
+            }
+
+            prevSha = resolveTagSha(repo, previous);
+            if (prevSha && prevSha === headSha && !force) {
+              summary(`当前 HEAD (${headSha.slice(0, 7)}) 与最新 Release ${previous.tag_name} 一致，跳过发版。`);
+              setOutput({ should_release: 'no' });
+              process.exit(0);
+            }
+
+            if (prevSha && !force && succeeds('git', ['merge-base', '--is-ancestor', prevSha, headSha])) {
+              const changed = sh('git', ['diff', '--name-only', prevSha, headSha])
+                .split('\n')
+                .filter((p) => p && !p.startsWith('.github/') && p !== '.gitignore' && p !== 'LICENSE');
+              if (changed.length === 0) {
+                summary(`自 ${previous.tag_name} 以来仅包含 CI 或仓库元数据变更，无需发包，本次跳过。`);
+                setOutput({ should_release: 'no' });
+                process.exit(0);
+              }
+              const subjects = sh('git', ['log', '--no-merges', '--format=%s', `${prevSha}..${headSha}`])
+                .split('\n')
+                .filter((s) => s.length > 0);
+              if (subjects.length > 0 && subjects.every((s) => s.toLowerCase().includes('[skip release]'))) {
+                summary('区间内提交均标记 [skip release]，本次跳过。');
+                setOutput({ should_release: 'no' });
+                process.exit(0);
+              }
+            }
+
+            const commitCount = Number(sh('git', ['rev-list', '--count', headSha]));
+            let cand = [baseMajor, baseMinor, commitCount];
+            let highest = null;
+            for (const pv of takenMap.values()) {
+              if (!highest || cmpVer(pv, highest) > 0) highest = pv;
+            }
+            if (highest && cmpVer(cand, highest) <= 0) {
+              cand = [highest[0], highest[1], highest[2] + 1];
+            }
+            while (takenMap.has(cand.join('.'))) {
+              cand = [cand[0], cand[1], cand[2] + 1];
+            }
+            version = cand.join('.');
+            tag = `v${version}`;
+          }
+
+          const notesLines = [];
+          const logRange =
+            prevSha && prevSha !== headSha && succeeds('git', ['merge-base', '--is-ancestor', prevSha, headSha])
+              ? `${prevSha}..${headSha}`
+              : headSha;
+          const rawLog = sh('git', ['log', '--no-merges', '--reverse', '-n', '20', '--format=%h%x00%s', logRange]);
+          for (const line of rawLog.split('\n')) {
+            if (!line.trim()) continue;
+            const [cSha, subj] = line.split('\x00');
+            if (/^(?:ci|docs)(?:\([^)]*\))?:\s/i.test(subj)) continue;
+            notesLines.push(`- ${subj} (\`${cSha}\`)`);
+          }
+          if (notesLines.length === 0) {
+            notesLines.push(`- Initial Warm Paper theme release (\`${headSha.slice(0, 7)}\`)`);
+          }
+          fs.writeFileSync('release-notes.md', `## Changes\n\n${notesLines.join('\n')}\n`, 'utf8');
+
+          const pkgDir = path.join('dist', pluginId);
+          fs.rmSync('dist', { recursive: true, force: true });
+          fs.mkdirSync(pkgDir, { recursive: true });
+          const tarBytes = execFileSync('git', ['archive', '--format=tar', headSha]);
+          execFileSync('tar', ['-xf', '-', '-C', pkgDir], { input: tarBytes });
+          fs.rmSync(path.join(pkgDir, '.github'), { recursive: true, force: true });
+          for (const metaFile of ['.gitignore']) {
+            const p = path.join(pkgDir, metaFile);
+            const st = fs.lstatSync(p, { throwIfNoEntry: false });
+            if (st && !st.isSymbolicLink()) {
+              fs.rmSync(p, { force: true });
+            }
+          }
+
+          try {
+            checkNoSymlinksTree(pkgDir);
+          } catch (err) {
+            console.error(`Bilingual release gate failed: ${err.message}`);
+            process.exit(1);
+          }
+
+          manifest.version = version;
+          fs.writeFileSync(path.join(pkgDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+
+          try {
+            await validateStagedPackage(pkgDir);
+          } catch (err) {
+            console.error(`Bilingual release gate failed: ${err.message}`);
+            process.exit(1);
+          }
+
+          const archiveName = `${pluginId}-${tag}.tar.gz`;
+          execFileSync('tar', ['-czf', archiveName, '-C', 'dist', pluginId]);
+          try {
+            validateArchiveEntries(archiveName);
+          } catch (err) {
+            console.error(`Release archive validation failed: ${err.message}`);
+            process.exit(1);
+          }
+
+          summary(`准备发布 ${pluginTitle} ${tag} (archive=${archiveName}, commit=${headSha.slice(0, 7)})`);
+          setOutput({
+            should_release: 'yes',
+            version,
+            tag,
+            title: `${pluginTitle} ${version}`,
+            archive: archiveName,
+            head_sha: headSha,
+          });
+          NODE
+
+      # 更新说明只经 tailnet 用 Magpie：Mac 在线先用 Mac 的 agy-cli/gemini-3.8-flash，再 VPS gpt-6-luna，最后 deepseek-flash。
+      # 与 Block 主仓 scripts/release/release-notes.mjs 的顺序保持一致；不要用 Google AI Studio key。
+      - name: Join tailnet
+        id: tailscale
+        if: steps.plan.outputs.should_release == 'yes'
+        continue-on-error: true
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:ci-release-notes
+          version: "1.104.4"
+          ping: "100.115.90.80"
+          timeout: 1m
+          retry: "2"
+          args: --shields-up
+
+      - name: Write release notes with AI
+        if: steps.plan.outputs.should_release == 'yes'
+        env:
+          TAILNET: ${{ steps.tailscale.outcome }}
+        run: |
+          reach() { timeout "$3" bash -c "echo >/dev/tcp/$1/$2" 2>/dev/null && echo yes || echo no; }
+          if [ "$TAILNET" = "success" ]; then
+            export MAGPIE_REACHABLE=$(reach 100.115.90.80 3425 10)
+            export MAC_MAGPIE_REACHABLE=$(reach 100.118.27.43 3425 8)
+          else
+            export MAGPIE_REACHABLE=no MAC_MAGPIE_REACHABLE=no
+          fi
+          node .github/scripts/release-notes.mjs release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish GitHub Release
+        if: steps.plan.outputs.should_release == 'yes'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          TITLE: ${{ steps.plan.outputs.title }}
+          ARCHIVE: ${{ steps.plan.outputs.archive }}
+          HEAD_SHA: ${{ steps.plan.outputs.head_sha }}
+        run: |
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" --title "${TITLE}" --notes-file release-notes.md --draft=false --latest
+            gh release upload "${TAG}" "${ARCHIVE}" --clobber
+          else
+            gh release create "${TAG}" "${ARCHIVE}" \
+              --target "${HEAD_SHA}" \
+              --title "${TITLE}" \
+              --notes-file release-notes.md \
+              --latest
+          fi
