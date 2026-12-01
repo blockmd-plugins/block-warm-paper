@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" width="960" height="360">
+<style>
+  .dark-only { opacity: 0; }
+  .light-only { opacity: 1; }
+  @media (prefers-color-scheme: dark) {
+    .dark-only { opacity: 1; }
+    .light-only { opacity: 0; }
+  }
+</style>
+<defs>
+  <linearGradient id="hero-bg-l" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#FAF9F5"/>
+    <stop offset="60%" stop-color="#F5F4ED"/>
+    <stop offset="100%" stop-color="#EFECE2"/>
+  </linearGradient>
+  <linearGradient id="hero-bg-d" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#22201E"/>
+    <stop offset="60%" stop-color="#1F1F1F"/>
+    <stop offset="100%" stop-color="#191919"/>
+  </linearGradient>
+  <radialGradient id="hero-glow-l" cx="0.78" cy="0.25" r="0.55">
+    <stop offset="0%" stop-color="#C96442" stop-opacity="0.16"/>
+    <stop offset="100%" stop-color="#C96442" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="hero-glow-d" cx="0.78" cy="0.25" r="0.55">
+    <stop offset="0%" stop-color="#D97757" stop-opacity="0.2"/>
+    <stop offset="100%" stop-color="#D97757" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+
+<!-- Light mode hero -->
+<g class="light-only">
+  <rect width="960" height="360" rx="20" fill="url(#hero-bg-l)"/>
+  <rect width="960" height="360" rx="20" fill="url(#hero-glow-l)"/>
+  <rect x="1" y="1" width="958" height="358" rx="19" fill="none" stroke="#E5E1D6" stroke-width="2"/>
+
+  <!-- Left copy -->
+  <text x="56" y="132" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="42" font-weight="700" fill="#2A2622">Warm Paper</text>
+  <text x="56" y="176" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="17" fill="#6D665C">Calm ivory paper surfaces with terracotta accents</text>
+  <text x="56" y="202" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="17" fill="#6D665C">for focused, eye-friendly Markdown writing.</text>
+
+  <!-- Color swatches -->
+  <g transform="translate(56 248)">
+    <rect width="36" height="36" rx="10" fill="#FAF9F5" stroke="#DDD8CB" stroke-width="1.5"/>
+    <rect x="48" width="36" height="36" rx="10" fill="#F5F4ED" stroke="#DDD8CB" stroke-width="1.5"/>
+    <rect x="96" width="36" height="36" rx="10" fill="#C96442"/>
+    <rect x="144" width="36" height="36" rx="10" fill="#1F1F1F"/>
+    <rect x="192" width="36" height="36" rx="10" fill="#D97757"/>
+  </g>
+
+  <!-- Right preview window -->
+  <g transform="translate(500 44)">
+    <rect width="408" height="272" rx="14" fill="#FAF9F5" stroke="#DFDBD0" stroke-width="1.5"/>
+    <rect width="108" height="272" rx="14" fill="#F5F4ED"/>
+    <rect x="94" width="14" height="272" fill="#F5F4ED"/>
+    <line x1="108" y1="0" x2="108" y2="272" stroke="#E7E3D8" stroke-width="1"/>
+    <circle cx="20" cy="20" r="4" fill="#D9D3C5"/>
+    <circle cx="34" cy="20" r="4" fill="#D9D3C5"/>
+    <circle cx="48" cy="20" r="4" fill="#D9D3C5"/>
+    <rect x="14" y="48" width="80" height="24" rx="6" fill="#C96442" fill-opacity="0.14"/>
+    <rect x="24" y="57" width="52" height="6" rx="3" fill="#C96442"/>
+    <rect x="24" y="88" width="60" height="6" rx="3" fill="#B8B0A2"/>
+    <rect x="24" y="110" width="48" height="6" rx="3" fill="#CBC4B7"/>
+    <rect x="24" y="132" width="56" height="6" rx="3" fill="#CBC4B7"/>
+
+    <rect x="136" y="46" width="160" height="14" rx="7" fill="#2F2B27"/>
+    <rect x="136" y="76" width="236" height="8" rx="4" fill="#7D756A" opacity="0.65"/>
+    <rect x="136" y="94" width="212" height="8" rx="4" fill="#7D756A" opacity="0.5"/>
+    <rect x="136" y="122" width="236" height="58" rx="10" fill="#F5F4ED" stroke="#E5E0D4" stroke-width="1"/>
+    <rect x="148" y="134" width="4" height="34" rx="2" fill="#C96442"/>
+    <rect x="164" y="140" width="168" height="7" rx="3.5" fill="#5D564E"/>
+    <rect x="164" y="156" width="132" height="7" rx="3.5" fill="#8A8276"/>
+    <rect x="136" y="202" width="224" height="8" rx="4" fill="#7D756A" opacity="0.55"/>
+    <rect x="136" y="220" width="184" height="8" rx="4" fill="#7D756A" opacity="0.45"/>
+  </g>
+</g>
+
+<!-- Dark mode hero -->
+<g class="dark-only">
+  <rect width="960" height="360" rx="20" fill="url(#hero-bg-d)"/>
+  <rect width="960" height="360" rx="20" fill="url(#hero-glow-d)"/>
+  <rect x="1" y="1" width="958" height="358" rx="19" fill="none" stroke="#33302D" stroke-width="2"/>
+
+  <!-- Left copy -->
+  <text x="56" y="132" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="42" font-weight="700" fill="#F2EDE6">Warm Paper</text>
+  <text x="56" y="176" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="17" fill="#A9A197">Calm ivory paper surfaces with terracotta accents</text>
+  <text x="56" y="202" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="17" fill="#A9A197">for focused, eye-friendly Markdown writing.</text>
+
+  <!-- Color swatches -->
+  <g transform="translate(56 248)">
+    <rect width="36" height="36" rx="10" fill="#FAF9F5"/>
+    <rect x="48" width="36" height="36" rx="10" fill="#F5F4ED"/>
+    <rect x="96" width="36" height="36" rx="10" fill="#C96442"/>
+    <rect x="144" width="36" height="36" rx="10" fill="#1F1F1F" stroke="#3D3935" stroke-width="1.5"/>
+    <rect x="192" width="36" height="36" rx="10" fill="#D97757"/>
+  </g>
+
+  <!-- Right preview window -->
+  <g transform="translate(500 44)">
+    <rect width="408" height="272" rx="14" fill="#191919" stroke="#35322F" stroke-width="1.5"/>
+    <rect width="108" height="272" rx="14" fill="#1F1F1F"/>
+    <rect x="94" width="14" height="272" fill="#1F1F1F"/>
+    <line x1="108" y1="0" x2="108" y2="272" stroke="#2F2C29" stroke-width="1"/>
+    <circle cx="20" cy="20" r="4" fill="#3B3734"/>
+    <circle cx="34" cy="20" r="4" fill="#3B3734"/>
+    <circle cx="48" cy="20" r="4" fill="#3B3734"/>
+    <rect x="14" y="48" width="80" height="24" rx="6" fill="#D97757" fill-opacity="0.18"/>
+    <rect x="24" y="57" width="52" height="6" rx="3" fill="#D97757"/>
+    <rect x="24" y="88" width="60" height="6" rx="3" fill="#6E6861"/>
+    <rect x="24" y="110" width="48" height="6" rx="3" fill="#524D48"/>
+    <rect x="24" y="132" width="56" height="6" rx="3" fill="#524D48"/>
+
+    <rect x="136" y="46" width="160" height="14" rx="7" fill="#EFEAE2"/>
+    <rect x="136" y="76" width="236" height="8" rx="4" fill="#A69E94" opacity="0.65"/>
+    <rect x="136" y="94" width="212" height="8" rx="4" fill="#A69E94" opacity="0.48"/>
+    <rect x="136" y="122" width="236" height="58" rx="10" fill="#232120" stroke="#34302D" stroke-width="1"/>
+    <rect x="148" y="134" width="4" height="34" rx="2" fill="#D97757"/>
+    <rect x="164" y="140" width="168" height="7" rx="3.5" fill="#CFC7BD"/>
+    <rect x="164" y="156" width="132" height="7" rx="3.5" fill="#928A80"/>
+    <rect x="136" y="202" width="224" height="8" rx="4" fill="#A69E94" opacity="0.55"/>
+    <rect x="136" y="220" width="184" height="8" rx="4" fill="#A69E94" opacity="0.42"/>
+  </g>
+</g>
+</svg>

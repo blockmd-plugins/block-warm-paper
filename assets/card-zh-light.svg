@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 460" width="880" height="460">
+  <rect width="880" height="460" rx="18" fill="#F5F4ED"/>
+  <rect x="1" y="1" width="878" height="458" rx="17" fill="none" stroke="#E4E0D5" stroke-width="2"/>
+
+  <!-- App Window -->
+  <g transform="translate(28 28)">
+    <rect width="824" height="404" rx="14" fill="#FAF9F5" stroke="#DFDBD0" stroke-width="1.5"/>
+
+    <!-- Sidebar -->
+    <rect width="192" height="404" rx="14" fill="#F5F4ED"/>
+    <rect x="178" width="14" height="404" fill="#F5F4ED"/>
+    <line x1="192" y1="0" x2="192" y2="404" stroke="#E6E2D7" stroke-width="1"/>
+
+    <!-- Window dots -->
+    <circle cx="22" cy="22" r="5" fill="#DCD7CA"/>
+    <circle cx="38" cy="22" r="5" fill="#DCD7CA"/>
+    <circle cx="54" cy="22" r="5" fill="#DCD7CA"/>
+
+    <!-- Sidebar items -->
+    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="11" font-weight="600" fill="#928A7E">工作区</text>
+    <rect x="12" y="76" width="168" height="32" rx="8" fill="#C96442" fill-opacity="0.12"/>
+    <text x="24" y="96" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="13" font-weight="600" fill="#C96442">温暖纸质笔记</text>
+    <text x="24" y="132" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="13" fill="#6F685E">阅读摘录</text>
+    <text x="24" y="164" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="13" fill="#6F685E">周报草稿</text>
+    <text x="24" y="196" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="13" fill="#6F685E">灵感收集</text>
+
+    <!-- Bottom preset pill in sidebar -->
+    <rect x="14" y="336" width="164" height="52" rx="10" fill="#FAF9F5" stroke="#E5E0D5" stroke-width="1"/>
+    <text x="26" y="357" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="11" fill="#8C8478">纸面色调</text>
+    <text x="26" y="376" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12" font-weight="600" fill="#C96442">经典暖纸</text>
+    <text x="96" y="376" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12" fill="#9A9286">柔光书纸</text>
+
+    <!-- Main editor area -->
+    <text x="236" y="42" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12" fill="#928A7E">温暖纸质 / 浅色模式</text>
+
+    <text x="236" y="92" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="26" font-weight="700" fill="#2A2622">像摊开一本米白书页一样写作</text>
+    <text x="236" y="128" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="14" fill="#5A534A">柔和的暖白底色与克制的暖陶土强调色，让文字自然浮现在纸面之上，</text>
+    <text x="236" y="152" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="14" fill="#5A534A">减少长时间阅读与长文写作带来的视觉疲劳。</text>
+
+    <!-- Quote block -->
+    <rect x="236" y="176" width="540" height="72" rx="10" fill="#F5F4ED" stroke="#E7E3D7" stroke-width="1"/>
+    <rect x="250" y="190" width="4" height="44" rx="2" fill="#C96442"/>
+    <text x="268" y="208" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="13" font-weight="600" fill="#3B352F">两款纸面色调，随时切换</text>
+    <text x="268" y="230" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="13" fill="#716A60">经典暖纸清透干净，柔光书纸更温润柔和，均已针对明暗双模式调校。</text>
+
+    <!-- Segmented control preview -->
+    <rect x="236" y="274" width="540" height="86" rx="12" fill="#F5F4ED" stroke="#E6E2D6" stroke-width="1"/>
+    <text x="256" y="302" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12" font-weight="600" fill="#7D756A">主题样式</text>
+    <text x="256" y="336" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="14" fill="#332E29">纸面色调</text>
+
+    <rect x="556" y="314" width="200" height="32" rx="8" fill="#EAE7DC"/>
+    <rect x="559" y="317" width="96" height="26" rx="6" fill="#FAF9F5" stroke="#DDD8CC" stroke-width="1"/>
+    <text x="607" y="334" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12" font-weight="600" fill="#C96442">经典暖纸</text>
+    <text x="705" y="334" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12" fill="#6F685E">柔光书纸</text>
+  </g>
+</svg>
