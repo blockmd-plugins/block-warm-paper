@@ -243,8 +243,11 @@ jobs:
               requireCond(parsed && typeof parsed === 'object' && !Array.isArray(parsed), `${fileRel} must be a JSON object`);
               requireCond(parsed.id === themeId, `${fileRel}: id (${JSON.stringify(parsed.id)}) must match manifest theme id (${JSON.stringify(themeId)})`);
               checkText(parsed, 'zh', fileRel);
-              checkThemeColorTree(parsed.light, `${fileRel}.light`);
-              checkThemeColorTree(parsed.dark, `${fileRel}.dark`);
+              // shell_style skins (e.g. "solid") may omit color maps; validate them only when present.
+              const hasShellStyle = typeof parsed.shell_style === 'string' && parsed.shell_style.trim() !== '';
+              requireCond(hasShellStyle || (parsed.light !== undefined && parsed.dark !== undefined), `${fileRel} must define light and dark, or shell_style`);
+              if (parsed.light !== undefined) checkThemeColorTree(parsed.light, `${fileRel}.light`);
+              if (parsed.dark !== undefined) checkThemeColorTree(parsed.dark, `${fileRel}.dark`);
             }
             for (const requiredId of REQUIRED_THEMES) {
               requireCond(declaredIds.has(requiredId), `manifest.contributes.themes must include ${requiredId}`);
