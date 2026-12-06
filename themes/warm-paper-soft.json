@@ -103,12 +103,12 @@
     "SyntaxLiteral": "#825416"
   },
   "dark": {
-    "Shell": "#221e1a",
-    "Sidebar": "#221e1a",
-    "SettingsBG": "#282420",
-    "Paper": "#282420",
-    "Card": "#2f2a25",
-    "Menu": "#322d27",
+    "Shell": "#2c2722",
+    "Sidebar": "#28231f",
+    "SettingsBG": "#211d19",
+    "Paper": "#211d19",
+    "Card": "#28231f",
+    "Menu": "#2e2924",
     "Text": "#e9e1d3",
     "TextSecondary": "#ada391",
     "Placeholder": "#9e9483",
