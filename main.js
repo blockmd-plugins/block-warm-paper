@@ -85,6 +85,10 @@ function loadConfig() {
   } catch {
     // Older hosts only persist the plugin's own settings.
   }
+  return storedConfig();
+}
+
+function storedConfig() {
   try {
     const res = callHost('host.storage.get', { key: STORAGE_KEY });
     if (isPlainObject(res) && res.found && isPlainObject(res.value)) {
@@ -198,7 +202,7 @@ function handle(method, params) {
     const values = safeParams.values;
     if (isPlainObject(values) && typeof values.preset === 'string') {
       const nextPreset = values.preset.trim().toLowerCase();
-      if (PRESETS.includes(nextPreset) && nextPreset !== prevCfg.preset) {
+      if (PRESETS.includes(nextPreset) && (nextPreset !== prevCfg.preset || nextPreset !== storedConfig().preset)) {
         const nextCfg = { preset: nextPreset };
         const res = applyPreset(nextCfg, prevCfg);
         if (res.ok) {
