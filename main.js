@@ -78,6 +78,13 @@ function normalize(cfg) {
 }
 
 function loadConfig() {
+  // Appearance can choose a different preset for each color mode.
+  try {
+    const skin = callHost('host.ui.theme_skin_state', {});
+    if (skin?.enabled && PRESETS.includes(skin.id)) return { preset: skin.id };
+  } catch {
+    // Older hosts only persist the plugin's own settings.
+  }
   try {
     const res = callHost('host.storage.get', { key: STORAGE_KEY });
     if (isPlainObject(res) && res.found && isPlainObject(res.value)) {
